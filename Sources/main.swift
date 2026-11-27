@@ -2,7 +2,7 @@
 //
 // Usage: daywall [--force] [--preview DIR] [--size WxH] [--date yyyy-MM-dd] [--at "yyyy-MM-dd HH:mm"]
 //                [--weather clear|partly|cloudy|rain|snow|fog|storm] [--night|--day] [--kp N]
-//                [--location "Bergen"] [--hero digit|daylight|moon|next|year] [--lang nb] [--dump-agenda]
+//                [--location "Bergen"] [--hero digit|daylight|moon|next|year] [--lang nb] [--live] [--dump-agenda]
 //        daywall --watch     stay running: redraw every 5 min, after wake, on display/Space changes
 //        daywall --reapply   put the latest images back on the current Space
 // Env:   DAYWALL_LOCATION  wttr.in location; empty = locate by IP
@@ -75,7 +75,8 @@ let signature = [
     meetingSoon ? "\(Int(now.timeIntervalSince1970 / 300))" : "",  // the reminder counts down in 5 min steps
 ].joined(separator: "|")
 let stateFile = appDir.appendingPathComponent("last-signature")
-if previewDir == nil, !force, (try? String(contentsOf: stateFile, encoding: .utf8)) == signature {
+let liveMissing = liveMode && !fm.fileExists(atPath: appDir.appendingPathComponent("live-version").path)
+if previewDir == nil, !force, !liveMissing, (try? String(contentsOf: stateFile, encoding: .utf8)) == signature {
     exit(0)
 }
 
@@ -83,16 +84,22 @@ var written: [String] = []
 for (i, t) in targets.enumerated() {
     let img = render(scene, w: t.w, h: t.h)
     if let dir = previewDir {
-        let url = URL(fileURLWithPath: dir)
-            .appendingPathComponent("daywall-\(t.w)x\(t.h)-\(tag)-\(hero)-\(formatter("HHmm").string(from: now)).jpg")
+        let name = "daywall-\(t.w)x\(t.h)-\(tag)-\(hero)-\(formatter("HHmm").string(from: now))"
+        let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".jpg")
         _ = writeJPEG(img, to: url)
         print(url.path)
+        if flag("--live") { writeLiveLayers(scene, w: t.w, h: t.h, into: URL(fileURLWithPath: dir), prefix: name) }
         continue
     }
     let url = appDir.appendingPathComponent("wall-\(i)-\(Int(now.timeIntervalSince1970)).jpg")
     guard writeJPEG(img, to: url), let screen = t.screen else { log("failed to write \(url.path)"); written.append(""); continue }
     written.append(url.path)
     setWallpaper(url, on: screen)
+    if liveMode { writeLiveLayers(scene, w: t.w, h: t.h, into: appDir, prefix: "live-\(i)") }
+}
+if previewDir == nil, liveMode {
+    // Tells the watcher's live windows to pick up the new layers.
+    try? "\(Int(now.timeIntervalSince1970))".write(to: appDir.appendingPathComponent("live-version"), atomically: true, encoding: .utf8)
 }
 
 if previewDir == nil {

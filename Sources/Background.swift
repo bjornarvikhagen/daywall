@@ -21,7 +21,7 @@ private let ciContext = CIContext(options: [.workingColorSpace: sRGB, .outputCol
 
 /// `seed` fixes the layout for the day; `drift` (fraction of the day, 0–1) slowly moves the blobs
 /// so the background breathes over the day instead of jumping.
-func renderBackground(_ p: Palette, w: Int, h: Int, seed: UInt64, drift: CGFloat, fog: Bool) -> CGImage {
+func renderBackground(_ p: Palette, w: Int, h: Int, seed: UInt64, drift: CGFloat, fog: Bool, grain: Bool = true) -> CGImage {
     let extent = CGRect(x: 0, y: 0, width: w, height: h)
     let W = CGFloat(w), H = CGFloat(h)
     let diag = (W * W + H * H).squareRoot()
@@ -50,7 +50,8 @@ func renderBackground(_ p: Palette, w: Int, h: Int, seed: UInt64, drift: CGFloat
         img = CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 0.16)).cropped(to: extent).composited(over: img)
     }
 
-    // Fine film grain via soft light, so it doesn't wash the colours out.
+    // Fine film grain via soft light, so it doesn't wash the colours out. (Live mode draws its own, still.)
+    guard grain else { return ciContext.createCGImage(img, from: extent, format: .RGBA8, colorSpace: sRGB)! }
     let noise = CIFilter(name: "CIRandomGenerator")!.outputImage!.cropped(to: extent).settingAlphaOne(in: extent)
         .applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 0.10, y: 0, z: 0, w: 0),
@@ -60,6 +61,33 @@ func renderBackground(_ p: Palette, w: Int, h: Int, seed: UInt64, drift: CGFloat
             "inputBiasVector": CIVector(x: 0.45, y: 0.45, z: 0.45, w: 1),
         ]).cropped(to: extent)
     img = noise.applyingFilter("CISoftLightBlendMode", parameters: [kCIInputBackgroundImageKey: img])
+    return ciContext.createCGImage(img, from: extent, format: .RGBA8, colorSpace: sRGB)!
+}
+
+/// For live mode: the two palette colours that stand out most from the base, on a transparent layer
+/// that drifts on its own, so the colour fields visibly shift against each other.
+func renderGlow(_ p: Palette, w: Int, h: Int, seed: UInt64) -> CGImage {
+    let extent = CGRect(x: 0, y: 0, width: w, height: h)
+    let W = CGFloat(w), H = CGFloat(h)
+    var rng = SplitMix(state: seed ^ 0x610E)
+    var img = CIImage(color: .clear).cropped(to: extent)
+    func distance(_ hex: String) -> CGFloat {
+        let (r1, g1, b1) = rgb(hex), (r2, g2, b2) = rgb(p.base)
+        return (r1 - r2) * (r1 - r2) + (g1 - g2) * (g1 - g2) + (b1 - b2) * (b1 - b2)
+    }
+    let standouts = p.blobs.indices.sorted { distance(p.blobs[$0]) > distance(p.blobs[$1]) }
+    let dark = luminance(p.base) < 0.2  // on dark palettes the glow is lightened, like a soft light
+    for i in standouts.prefix(2) {
+        let colour = dark ? mix(p.blobs[i], "#FFFFFF", 0.3) : p.blobs[i]
+        let blob = CIFilter(name: "CIGaussianGradient", parameters: [
+            "inputCenter": CIVector(x: rng.range(0.25, 0.75) * W, y: (p.ys.map { 0.15 + $0[i] * 0.7 } ?? rng.range(0.25, 0.75)) * H),
+            "inputColor0": ciColor(colour, 0.95),
+            "inputColor1": ciColor(colour, 0),
+            "inputRadius": rng.range(0.13, 0.20) * (W * W + H * H).squareRoot(),
+        ])!.outputImage!.cropped(to: extent)
+        img = blob.composited(over: img)
+    }
+    img = img.clampedToExtent().applyingGaussianBlur(sigma: Double(min(W, H)) * 0.03).cropped(to: extent)
     return ciContext.createCGImage(img, from: extent, format: .RGBA8, colorSpace: sRGB)!
 }
 

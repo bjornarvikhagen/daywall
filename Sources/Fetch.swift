@@ -101,9 +101,9 @@ private func fetchMET(lat: Double, lon: Double) -> (temp: Int, feels: Int, desc:
         return nil
     }
 
-    // Latest entry at or before now (normally the first one, for the current hour).
+    // Latest entry at or before the moment being drawn (normally the first one, for the current hour).
     let iso = ISO8601DateFormatter()
-    let entry = series.last { (iso.date(from: $0["time"] as? String ?? "") ?? .distantFuture) <= Date() } ?? series.first
+    let entry = series.last { (iso.date(from: $0["time"] as? String ?? "") ?? .distantFuture) <= now } ?? series.first
     guard let t = dig(entry, "data", "instant", "details", "air_temperature") as? Double else { return nil }
     let symbol = (dig(entry, "data", "next_1_hours", "summary", "symbol_code") as? String)
         ?? (dig(entry, "data", "next_6_hours", "summary", "symbol_code") as? String) ?? "cloudy"

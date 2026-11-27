@@ -51,6 +51,9 @@ let tickers: [(label: String, symbol: String)] = (env["DAYWALL_TICKERS"] ?? "Bit
         return kv.count == 2 ? (kv[0], kv[1]) : nil
     }
 
+/// The slow drift behind the text (off unless DAYWALL_LIVE=1).
+let liveMode = ["1", "true", "yes", "on"].contains((env["DAYWALL_LIVE"] ?? "").lowercased())
+
 /// DAYWALL_DARK_MODE=1 follows sunset/sunrise with the system appearance.
 let darkModeSync = ["1", "true", "yes", "auto"].contains((env["DAYWALL_DARK_MODE"] ?? "").lowercased())
 

@@ -10,6 +10,7 @@
 #   DAYWALL_HERO="digit"                             digit | daylight | moon | next | year
 #   DAYWALL_LANG="nb"                                Norwegian labels (default English)
 #   DAYWALL_DARK_MODE=1                              switch macOS to dark mode after sunset
+#   DAYWALL_LIVE=1                                   colours drift slowly behind the text
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -32,7 +33,7 @@ fi
 
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 ENV=""
-for v in DAYWALL_LOCATION DAYWALL_TICKERS DAYWALL_HERO DAYWALL_LANG DAYWALL_DARK_MODE; do
+for v in DAYWALL_LOCATION DAYWALL_TICKERS DAYWALL_HERO DAYWALL_LANG DAYWALL_DARK_MODE DAYWALL_LIVE; do
   if [ -n "${!v:-}" ]; then ENV+="    <key>$v</key><string>$(xml "${!v}")</string>"$'\n'; fi
 done
 

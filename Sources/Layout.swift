@@ -20,22 +20,50 @@ struct Scene {
     let auroraNote: String?
 }
 
-func render(_ scene: Scene, w: Int, h: Int) -> CGImage {
-    let W = CGFloat(w), H = CGFloat(h)
-    let p = scene.palette
-
-    // Same layout all day (seeded by the date), drifting slowly with the time of day.
+/// Same layout all day (seeded by the date), drifting slowly with the time of day.
+private var layoutSeed: UInt64 {
     let comps = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
-    let seed = UInt64(comps.year! * 10000 + comps.month! * 100 + comps.day!) &* 2654435761
-    let drift = CGFloat(now.timeIntervalSince(Calendar.current.startOfDay(for: now)) / 86400)
-    let bg = renderBackground(p, w: w, h: h, seed: seed, drift: drift, fog: scene.fxKind == "fog")
+    return UInt64(comps.year! * 10000 + comps.month! * 100 + comps.day!) &* 2654435761
+}
+private var dayDrift: CGFloat { CGFloat(now.timeIntervalSince(Calendar.current.startOfDay(for: now)) / 86400) }
 
-    let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB,
-                        bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-    ctx.draw(bg, in: CGRect(x: 0, y: 0, width: W, height: H))
+private func context(_ w: Int, _ h: Int) -> CGContext {
+    CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB,
+              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+}
+
+/// The wallpaper as one image.
+func render(_ scene: Scene, w: Int, h: Int) -> CGImage {
+    let bg = renderBackground(scene.palette, w: w, h: h, seed: layoutSeed, drift: dayDrift, fog: scene.fxKind == "fog")
+    let ctx = context(w, h)
+    ctx.draw(bg, in: CGRect(x: 0, y: 0, width: w, height: h))
+    drawForeground(scene, ctx, W: CGFloat(w), H: CGFloat(h))
+    return ctx.makeImage()!
+}
+
+/// How much bigger the moving layers are than the screen, so their edges never show.
+let liveOversize: CGFloat = 1.06
+/// The glow travels further, so its (transparent) layer is bigger still.
+let glowOversize: CGFloat = 1.3
+
+/// The wallpaper as layers for live mode: a background without grain and a soft glow (both
+/// oversized, they drift), and everything else on a transparent layer that stays still.
+func renderLive(_ scene: Scene, w: Int, h: Int) -> (background: CGImage, glow: CGImage, foreground: CGImage) {
+    let bw = Int(CGFloat(w) * liveOversize), bh = Int(CGFloat(h) * liveOversize)
+    let bg = renderBackground(scene.palette, w: bw, h: bh, seed: layoutSeed, drift: dayDrift,
+                              fog: scene.fxKind == "fog", grain: false)
+    let glow = renderGlow(scene.palette, w: Int(CGFloat(w) * glowOversize), h: Int(CGFloat(h) * glowOversize), seed: layoutSeed)
+    let ctx = context(w, h)
+    drawForeground(scene, ctx, W: CGFloat(w), H: CGFloat(h))
+    return (bg, glow, ctx.makeImage()!)
+}
+
+/// Rain/snow, the grid and all four columns.
+private func drawForeground(_ scene: Scene, _ ctx: CGContext, W: CGFloat, H: CGFloat) {
+    let p = scene.palette
     ctx.setShouldSmoothFonts(false)
     drawPrecipitation(ctx, kind: scene.fxKind, intensity: scene.fxIntensity, light: luminance(p.base) > 0.5,
-                      W: W, H: H, seed: seed ^ UInt64(Int(now.timeIntervalSince1970 / 900)))
+                      W: W, H: H, seed: layoutSeed ^ UInt64(Int(now.timeIntervalSince1970 / 900)))
 
     let c = Canvas(ctx: ctx, W: W, H: H, ink: luminance(p.base) < 0.2 ? "#F3F0EA" : "#121212")
     c.drawGrid()
@@ -45,7 +73,6 @@ func render(_ scene: Scene, w: Int, h: Int) -> CGImage {
     c.drawMarkets(scene.quotes)
     let agendaLimit = c.drawWeatherAndMonth(scene)
     if let agenda = scene.agenda { c.drawAgenda(agenda, below: agendaLimit) }
-    return ctx.makeImage()!
 }
 
 // MARK: - Canvas
