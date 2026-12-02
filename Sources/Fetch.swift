@@ -190,6 +190,8 @@ struct Quote: Codable {
     let prev: Double?
     let currency: String
     var estimated: Bool? = nil
+    /// About 30 daily closes, oldest first, for the sparkline.
+    var history: [Double]? = nil
 
     var priceText: String {
         let f = NumberFormatter()
@@ -290,6 +292,33 @@ func fetchFundQuotes() -> [Quote] {
         }
         return Quote(label: fund.label, symbol: slug, price: estimate.price,
                      prev: estimate.previousClose, currency: "NOK", estimated: true)
+    }
+}
+
+// MARK: - Price history for the sparklines (cached 6 h per instrument)
+
+/// Roughly the last month of daily closes: Yahoo's chart for tickers, Fondpuls' 1-month chart for funds.
+func withHistory(_ quotes: [Quote]) -> [Quote] {
+    quotes.map { q in
+        var q = q
+        let closes: [Double]
+        if q.estimated == true {
+            guard let url = URL(string: "https://fondpuls.no/api/funds/\(q.symbol)/chart?range=1mo") else { return q }
+            let data = cached("history-fondpuls-\(q.symbol).json", maxAge: 6 * 3600,
+                              valid: { dig(json($0), "points") is [Any] }) { httpGet(url) }
+            closes = (dig(json(data), "points") as? [[String: Any]] ?? []).compactMap { $0["close"] as? Double }
+        } else {
+            let enc = q.symbol.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-."))) ?? q.symbol
+            guard let url = URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(enc)?range=1mo&interval=1d") else { return q }
+            let safe = q.symbol.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : "_" }.joined()
+            let data = cached("history-\(safe).json", maxAge: 6 * 3600,
+                              valid: { dig(json($0), "chart", "result", 0, "indicators") != nil }) { httpGet(url) }
+            closes = (dig(json(data), "chart", "result", 0, "indicators", "quote", 0, "close") as? [Any] ?? [])
+                .compactMap { $0 as? Double }
+        }
+        let valid = closes.filter { $0 > 0 }
+        q.history = valid.count >= 2 ? valid : nil
+        return q
     }
 }
 

@@ -13,17 +13,21 @@ struct Meeting {
 struct Agenda {
     let heading: String
     let meetings: [Meeting]
+    /// Everything in the month being drawn, for the month grid and today's ticks on the time axis.
+    let month: [Meeting]
 }
 
-/// This week's meetings (Mon–Sun); on weekends, next week's.
+/// This week's meetings (Mon–Sun); on weekends, next week's. Plus the whole month being drawn.
 func loadAgenda() -> Agenda? {
     guard let ics = fetchICS() else { return nil }
     var cal = Calendar(identifier: .iso8601)
     cal.timeZone = .current
     let weekend = [1, 7].contains(Calendar.current.component(.weekday, from: date))
     let base = weekend ? cal.date(byAdding: .day, value: 2, to: date)! : date
-    guard let week = cal.dateInterval(of: .weekOfYear, for: base) else { return nil }
-    return Agenda(heading: weekend ? L("Next week") : L("This week"), meetings: meetings(from: ics, in: week))
+    guard let week = cal.dateInterval(of: .weekOfYear, for: base),
+          let month = cal.dateInterval(of: .month, for: date) else { return nil }
+    return Agenda(heading: weekend ? L("Next week") : L("This week"), meetings: meetings(from: ics, in: week),
+                  month: meetings(from: ics, in: month))
 }
 
 /// The feed URL comes from DAYWALL_ICS or the private `calendar-url` file. Cached 15 min.

@@ -23,7 +23,7 @@ if flag("--watch") { runWatcher() }
 if flag("--reapply") { reapplyLast(); exit(0) }
 
 let weather = fetchWeather()
-let quotes = fetchQuotes() + fetchFundQuotes()
+let quotes = withHistory(fetchQuotes() + fetchFundQuotes())
 let agenda = loadAgenda()
 
 if flag("--dump-agenda") {
@@ -68,8 +68,9 @@ let signature = [
     formatter("yyyy-M-d").string(from: date),
     palette.name + palette.base,
     "\(weather?.tempC ?? 0)/\(weather?.feelsC ?? 0)/\(weather?.desc ?? "")",
-    quotes.map { "\($0.label):\($0.priceText):\($0.changeText)" }.joined(separator: ","),
+    quotes.map { "\($0.label):\($0.priceText):\($0.changeText):\($0.history?.count ?? 0)/\($0.history?.first ?? 0)" }.joined(separator: ","),
     (agenda?.meetings ?? []).map { "\($0.start.timeIntervalSince1970)\($0.title)\($0.end <= now)" }.joined(),
+    (agenda?.month ?? []).map { "\(Int($0.start.timeIntervalSince1970))" }.joined(separator: ","),
     targets.map { "\($0.w)x\($0.h)" }.joined(separator: ","),
     hero, auroraNote ?? "",
     "\(Int(now.timeIntervalSince1970 / 900))",  // slow drift + sky blend: redraw every 15 min

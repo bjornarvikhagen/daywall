@@ -8,9 +8,11 @@ I saw a wallpaper like this and wanted one that kept itself up to date, so this 
 
 On clear days the colour follows the sun, so you get first light in the morning, blue sky while the sun is up, golden hour before sunset and blue hour right after, and it blends between them gradually instead of jumping. The warm colours sit low on the screen like a horizon. Any other weather picks a colour family instead, so cloudy days get soft greys and lilacs and rainy days get teal and indigo, and those still warm up around sunset and darken through dusk. The date picks which colour within the family you get, so two cloudy days in a row don't look the same. Rain shows up as faint streaks, snow as flakes and fog makes everything softer. When it's properly dark it goes dark, and if the northern lights are likely that night it says so and turns green.
 
+The rightmost line is also a clock for the whole day, with midnight at the top and midnight again at the bottom. The hours between sunrise and sunset are drawn in coral with their times in the margin, today's meetings get small ticks and a dot shows the current time. Days with something in the calendar are underlined in the month grid, each market has a sparkline of the last 30 days, and the date sits in front of a faint outline of Oslofjorden.
+
 Every colour comes with a name, a hex code and three words of questionable meaning, for example "Quiet, depth, patience". If you want, the colours can also move slowly: with `DAYWALL_LIVE=1` the background and a soft glow drift in opposite directions behind the text.
 
-The weather comes from [MET Norway](https://api.met.no), which is the data behind yr.no and covers the whole world, and the aurora forecast comes from [NOAA](https://www.swpc.noaa.gov). Sunrise, sunset and how high the sun is are calculated locally.
+The weather comes from [MET Norway](https://api.met.no), which is the data behind yr.no and covers the whole world, and the aurora forecast comes from [NOAA](https://www.swpc.noaa.gov). Sunrise, sunset and how high the sun is are calculated locally. The fjord outline is from [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors, ODbL).
 
 It is plain swift with no dependencies, split into a handful of files. It uses Core Image for the gradients, Core Text for the type, and Helvetica Neue because it already ships with macOS.
 
@@ -41,9 +43,9 @@ DAYWALL_DARK_MODE=1 \
 ```
 
 - `DAYWALL_LOCATION` is the weather location, any city [wttr.in](https://wttr.in/:help) understands, which is only used to look up where you are. It defaults to locating you by IP, which gets confused if you're on a VPN.
-- `DAYWALL_ICS` is the calendar feed for the week agenda. It gets saved to `~/Library/Application Support/Daywall/calendar-url`, which only you can read. When your next meeting is less than 15 minutes away it gets an "in 10 min" next to it, and "now" while it's on.
+- `DAYWALL_ICS` is the calendar feed for the week agenda and the month underlines. It gets saved to `~/Library/Application Support/Daywall/calendar-url`, which only you can read. When your next meeting is less than 15 minutes away it gets an "in 10 min" next to it, and "now" while it's on.
 - `DAYWALL_TICKERS` are `Label=Symbol` pairs using [Yahoo Finance](https://finance.yahoo.com) symbols. It defaults to Bitcoin and the Nasdaq 100.
-- `DAYWALL_FUNDS` lists comma-separated `Label=slug` pairs. Use the slug after `/fund/` on [Fondpuls](https://fondpuls.no), for example `DAYWALL_FUNDS="DNB Teknologi A=dnb-teknologi,KLP AksjeGlobal Indeks=klp-aksjeglobal-indeks"`. The default also includes KLP Aksjeteknologi Indeks and Nordnet Teknologi Indeks. The Markets column shows estimated NAV in NOK and its percentage change from the previous close. Set `DAYWALL_FUNDS=""` to hide funds.
+- `DAYWALL_FUNDS` lists comma-separated `Label=slug` pairs. Use the slug after `/fund/` on [Fondpuls](https://fondpuls.no), for example `DAYWALL_FUNDS="DNB Teknologi A=dnb-teknologi,KLP AksjeGlobal Indeks=klp-aksjeglobal-indeks"`. The default also includes KLP Aksjeteknologi Indeks and Nordnet Teknologi Indeks. The Markets column shows estimated NAV in NOK and its percentage change from the previous close. On narrower screens long names get cut off to make room for the sparkline, so a shorter label like `KLP Teknologi=klp-aksjeteknologi-indeks` helps. Set `DAYWALL_FUNDS=""` to hide funds.
 - `DAYWALL_HERO` is what goes in the second column. Your options are `digit` (the date and weekday, which is the default), `daylight` (hours of daylight and an arc showing where the sun is), `moon` (the moon phase), `next` (your next meeting) and `year` (how much of the year is gone, for when you need motivation).
 - `DAYWALL_LANG=nb` switches everything to Norwegian, so it says "onsdag" and "Lettskyet". The colour names stay in English, since "Gyllen halm" doesn't quite work.
 - `DAYWALL_LIVE=1` makes the colours drift slowly behind the text. It lives in a window just behind your desktop icons on every Space, only nudges things twice a second and stops while the desktop is covered, so it costs basically nothing. The lock screen keeps the still version.
@@ -71,7 +73,8 @@ To render to a folder without touching your wallpaper:
 The code is in [`Sources`](Sources):
 
 - `Palettes.swift` has the colours, one per line with a name, hex, mood words, a base colour, the colours that get blurred together and which weather it belongs to. The clear sky ones are the `sky…` palettes, which also say how high up on the screen each colour sits, and `skyPalette` decides at which sun height each one takes over.
-- `Layout.swift` draws the four columns, one function each.
+- `Layout.swift` draws the four columns, one function each, plus the time axis on the last line.
+- `Coastline.swift` is the fjord outline, generated by `tools/coastline.py` (instructions inside).
 - `Fetch.swift` gets the weather, prices and aurora forecast, `Agenda.swift` reads the calendar, `Astronomy.swift` does the sun and moon, and `Background.swift` paints the gradient.
 - `main.swift` ties it together, `Config.swift` has the settings and `System.swift` sets the wallpaper and runs the watcher.
 
@@ -87,7 +90,7 @@ This removes the LaunchAgent and the data folder, including the saved calendar l
 
 ## Known issues
 
-Without `DAYWALL_LIVE`, switching to a Space shows the old wallpaper for a moment before daywall puts the current one back. Weather is cached for 30 minutes, prices for 10, the calendar for 15 and the aurora forecast for an hour, and if you're offline it uses whatever it fetched last.
+Without `DAYWALL_LIVE`, switching to a Space shows the old wallpaper for a moment before daywall puts the current one back. Weather is cached for 30 minutes, prices for 10 (their 30-day history for 6 hours), the calendar for 15 and the aurora forecast for an hour, and if you're offline it uses whatever it fetched last.
 
 ## License
 

@@ -3,6 +3,8 @@
 //   A: year + month grid      B: week + hero (date, daylight, moon, …)
 //   C: colour of the day      D: weather, month, week agenda
 //      + markets at the bottom
+//
+// The fifth hairline doubles as a 24 h axis: midnight at the top, daylight in coral, now as a dot.
 
 import CoreGraphics
 import CoreText
@@ -67,7 +69,8 @@ private func drawForeground(_ scene: Scene, _ ctx: CGContext, W: CGFloat, H: CGF
 
     let c = Canvas(ctx: ctx, W: W, H: H, ink: luminance(p.base) < 0.2 ? "#F3F0EA" : "#121212")
     c.drawGrid()
-    c.drawCalendar()
+    c.drawSolarAxis(scene)
+    c.drawCalendar(eventDays: c.eventDays(scene.agenda))
     c.drawHero(scene)
     c.drawColour(p)
     c.drawMarkets(scene.quotes)
@@ -100,6 +103,11 @@ struct Canvas {
     var fBold: CTFont { ctFont("HelveticaNeue-Bold", small) }
     var capSmall: CGFloat { CTFontGetCapHeight(fMed) }
     var textTop: CGFloat { top + small * 0.15 }
+
+    /// One "pixel" of the detail drawing at a 1440 px tall screen; everything scales with height like the type.
+    var u: CGFloat { H / 1440 }
+    /// A thin stroke: 1 px at 1440, never below one device pixel.
+    var thin: CGFloat { max(1, u.rounded()) }
 
     var inkC: CGColor { cgColor(ink) }
     func inkA(_ a: CGFloat) -> CGColor { cgColor(ink, a) }
@@ -134,10 +142,91 @@ struct Canvas {
     }
 }
 
+// MARK: - Line 5: the 24 hour axis
+
+extension Canvas {
+    /// Midnight at the top of the fifth hairline, midnight again at the bottom. Sunrise to sunset is
+    /// a thicker coral stroke with its times in the right margin, today's meetings are small ticks on
+    /// the inside and the current time is a dot.
+    func drawSolarAxis(_ scene: Scene) {
+        let cal = Calendar.current
+        guard let day = cal.dateInterval(of: .day, for: date) else { return }
+        let x = xs[4]
+        func y(_ t: Date) -> CGFloat {  // from the top of the screen
+            let f = min(1, max(0, t.timeIntervalSince(day.start) / day.duration))
+            return top + CGFloat(f) * (bottom - top)
+        }
+
+        let lat = scene.weather?.lat ?? 59.91, lon = scene.weather?.lon ?? 10.75
+        let sun = sunTimes(on: date, lat: lat, lon: lon)
+        let lit: (Date, Date)? = sun.map { ($0.rise, $0.set) }
+            ?? (sunPosition(at: day.start.addingTimeInterval(day.duration / 2), lat: lat, lon: lon).elevation > 0
+                ? (day.start, day.end) : nil)  // polar day: all of it, polar night: none
+
+        let dayW = hair * 2
+        if let (rise, set) = lit {
+            let coral = cgColor("#F09A73")
+            let rect = CGRect(x: (x - dayW / 2).rounded(), y: H - y(set), width: dayW, height: y(set) - y(rise))
+            ctx.saveGState()
+            ctx.setShadow(offset: .zero, blur: dayW * 2.5, color: cgColor("#F09A73", 0.10))
+            ctx.setFillColor(coral)
+            ctx.fill(rect)
+            ctx.restoreGState()
+            ctx.setFillColor(coral)
+            ctx.fill(rect)  // again without the shadow, so the stroke itself stays crisp
+
+            if let sun {
+                let hm = formatter("HH:mm")
+                let tickX = rect.maxX, tickLen = 4 * u
+                let labels = [sun.rise, sun.set].filter { day.contains($0) }
+                for (i, t) in labels.enumerated() {
+                    // Skip the second label if the two would overlap (a few days around polar day/night).
+                    if i == 1, labels.count == 2, y(labels[1]) - y(labels[0]) < lead * 1.2 { continue }
+                    let ty = y(t)
+                    ctx.setFillColor(inkA(0.45))
+                    ctx.fill(CGRect(x: tickX, y: H - ty - thin / 2, width: tickLen, height: thin))
+                    text(hm.string(from: t), color: inkA(0.45), x: tickX + tickLen + small * 0.45, capTop: ty - capSmall / 2)
+                }
+            }
+        }
+
+        // Today's meetings: short ticks pointing into column D.
+        let todays = (scene.agenda?.month ?? []).filter { !$0.allDay && day.contains($0.start) }
+        ctx.setFillColor(inkA(0.9))
+        for m in todays {
+            let ty = y(m.start)
+            ctx.fill(CGRect(x: (x - dayW / 2).rounded() - 4 * u, y: H - ty - thin / 2, width: 4 * u, height: thin))
+        }
+
+        if day.contains(now) {
+            let r = 4.5 * u, ny = H - y(now)
+            ctx.setFillColor(inkC)
+            ctx.fillEllipse(in: CGRect(x: x - r, y: ny - r, width: 2 * r, height: 2 * r))
+        }
+    }
+}
+
 // MARK: - Column A: year and month grid
 
 extension Canvas {
-    func drawCalendar() {
+    /// Days of the drawn month that have something in the calendar.
+    func eventDays(_ agenda: Agenda?) -> Set<Int> {
+        let cal = Calendar.current
+        guard let month = cal.dateInterval(of: .month, for: date) else { return [] }
+        var days = Set<Int>()
+        for m in agenda?.month ?? [] {
+            // Multi-day events mark every day they cover (end is exclusive).
+            var d = cal.startOfDay(for: max(m.start, month.start))
+            let last = min(m.end > m.start ? m.end.addingTimeInterval(-1) : m.start, month.end.addingTimeInterval(-1))
+            while d <= last {
+                days.insert(cal.component(.day, from: d))
+                d = cal.date(byAdding: .day, value: 1, to: d)!
+            }
+        }
+        return days
+    }
+
+    func drawCalendar(eventDays: Set<Int> = []) {
         let cal = Calendar(identifier: .gregorian)
         let comps = cal.dateComponents([.year, .month, .day], from: date)
         text(String(comps.year!), x: xs[0] + pad, capTop: textTop)
@@ -165,6 +254,13 @@ extension Canvas {
                                            y: H - y - dotR * 2 - small * 0.02, width: dotR * 2, height: dotR * 2))
             } else {
                 text("\(day)", color: inkA(day < comps.day! ? 0.45 : 0.9), x: x, capTop: y)
+                if eventDays.contains(day) {
+                    // A quiet underline: something is planned, but today stays the strongest mark.
+                    let w = width(line("\(day)", fMed, inkC))
+                    ctx.setFillColor(inkA(0.45))
+                    ctx.fill(CGRect(x: (x + w / 2 - w * 0.4).rounded(), y: (H - y - capSmall - capSmall * 0.42).rounded(),
+                                    width: (w * 0.8).rounded(), height: thin))
+                }
             }
         }
     }
@@ -222,10 +318,44 @@ extension Canvas {
         let size = min(H * 0.23 / (CTFontGetCapHeight(probe) / 100), (colW - 2 * pad) / probeW)
         let f = ctFont("HelveticaNeue-Light", size)
         let l = line(s, f, inkC, kern: -size * 0.03)
+        let baseline = bottom - dayCap - H * 0.045
+        let numeralTop = baseline - CTFontGetCapHeight(f)
+        drawCoastline(top: textTop + lead * 2.2, bottom: numeralTop + CTFontGetCapHeight(f) * 0.3)
         ctx.textPosition = .zero
         let inkLeft = CTLineGetImageBounds(l, ctx).minX  // optical alignment: the stroke, not the side bearing
-        ctx.textPosition = CGPoint(x: xs[1] + pad - inkLeft, y: H - (bottom - dayCap - H * 0.045))
+        ctx.textPosition = CGPoint(x: xs[1] + pad - inkLeft, y: H - baseline)
         CTLineDraw(l, ctx)
+    }
+
+    /// Oslofjorden as a faint contour, from Oslo down past Drøbak to Færder, fitted between the
+    /// caption and the top of the numeral. Data: OpenStreetMap, see Coastline.swift.
+    private func drawCoastline(top regionTop: CGFloat, bottom regionBottom: CGFloat) {
+        guard let lines = oslofjord, !lines.isEmpty else { return }
+        let pts = lines.joined()
+        let minLon = pts.map(\.x).min()!, maxLon = pts.map(\.x).max()!
+        let minLat = pts.map(\.y).min()!, maxLat = pts.map(\.y).max()!
+        let k = cos((minLat + maxLat) / 2 * .pi / 180)  // a degree of longitude is shorter up here
+        let regionW = colW - 2 * pad, regionH = regionBottom - regionTop
+        let scale = min(regionW / ((maxLon - minLon) * k), regionH / (maxLat - minLat))
+        let mapW = (maxLon - minLon) * k * scale, mapH = (maxLat - minLat) * scale
+        let ox = heroCentre - mapW / 2, oy = regionTop + (regionH - mapH) / 2
+        func project(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: ox + (p.x - minLon) * k * scale, y: H - (oy + (maxLat - p.y) * scale))
+        }
+
+        let path = CGMutablePath()
+        for l in lines {
+            let smooth = chaikin(l.map(project), passes: 2)
+            path.addLines(between: smooth)
+        }
+        ctx.saveGState()
+        ctx.clip(to: CGRect(x: xs[1] + hair, y: 0, width: colW - 2 * hair, height: H))
+        ctx.setStrokeColor(inkA(0.10))
+        ctx.setLineWidth(thin)
+        ctx.setLineJoin(.round); ctx.setLineCap(.round)
+        ctx.addPath(path)
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
     /// Hours of daylight, with an arc showing where the sun is between sunrise and sunset.
@@ -339,34 +469,59 @@ extension Canvas {
         }
     }
 
-    /// Bottom-aligned with the calendar.
+    /// Bottom-aligned with the calendar. Name, a 30 day sparkline in a fixed column, price, change.
     func drawMarkets(_ quotes: [Quote]) {
         guard !quotes.isEmpty else { return }
         let left = xs[2] + pad, right = xs[3] - pad
         let valueRight = left + (right - left) * 0.68
         let available = bottom - capSmall - (textTop + 3 * lead)
-        let visible = quotes.prefix(max(1, Int(available / (2 * lead))))
+        let visible = Array(quotes.prefix(max(1, Int(available / (2 * lead)))))
         let step = min(rowStep, available / CGFloat(visible.count))
         func rowTop(_ r: Int) -> CGFloat { bottom - capSmall - CGFloat(visible.count - r) * step }
         let heading = ctFont("HelveticaNeue-Bold", small * 1.18)
         text(L("Markets"), heading, x: left, capTop: rowTop(0))
         text(formatter("HH:mm").string(from: now), color: inkA(0.55), x: right, capTop: rowTop(0), align: .right)
+
+        // Tab stops: the price column sits halfway between where it used to be and the change column,
+        // further right if the longest name plus the sparkline needs it, and never into the change column.
+        let sparkW = small * 2.7, sparkH = small * 0.67, nameGap = 14 * u, sparkGap = small * 0.8
+        let hasSpark = visible.contains { ($0.history?.count ?? 0) >= 2 }
+        let labelW = visible.map { width(line($0.label, fMed, inkC)) }.max()!
+        let priceW = visible.map { width(line($0.priceText, fMed, inkC)) }.max()!
+        let changeW = visible.map { width(line($0.changeText, fMed, inkC)) }.max()!
+        let beforePrice = hasSpark ? nameGap + sparkW + sparkGap : small / 2
+        let changeLeft = right - changeW
+        let snug = changeLeft - max(small * 0.6, (changeLeft - valueRight) / 2)  // half the old gap
+        let priceRight = min(max(snug, left + labelW + beforePrice + priceW), changeLeft - small * 0.6)
+        let sparkX = priceRight - priceW - sparkGap - sparkW
+        let labelMax = (hasSpark ? sparkX - nameGap : priceRight - priceW - small / 2) - left
+
         for (i, q) in visible.enumerated() {
-            let lastLine = rowTop(i + 1)
-            let price = q.priceText, change = q.changeText
-            let priceWidth = width(line(price, fMed, inkC))
-            let changeWidth = width(line(change, fMed, inkC))
-            let priceEdge = min(valueRight, right - changeWidth - small / 2)
-            let labelWidth = width(line(q.label, fMed, inkC))
-            if labelWidth + small / 2 <= priceEdge - priceWidth - left {
-                text(q.label, x: left, capTop: lastLine)
-                text(price, x: priceEdge, capTop: lastLine, align: .right)
-            } else {
-                text(q.label, x: left, capTop: lastLine - lead, maxWidth: right - left)
-                text(price, x: left, capTop: lastLine)
-            }
-            text(change, color: inkA(0.75), x: right, capTop: lastLine, align: .right)
+            let y = rowTop(i + 1)
+            text(q.label, x: left, capTop: y, maxWidth: labelMax)  // only cut with "…" on screens too narrow to fit
+            if let h = q.history, h.count >= 2 { sparkline(h, x: sparkX, midY: y + capSmall / 2, w: sparkW, h: sparkH) }
+            text(q.priceText, x: priceRight, capTop: y, align: .right)
+            text(q.changeText, color: inkA(0.75), x: right, capTop: y, align: .right)
         }
+    }
+
+    /// A monochrome line through the closes, scaled to fill the box; flat if they never moved.
+    private func sparkline(_ values: [Double], x: CGFloat, midY: CGFloat, w: CGFloat, h: CGFloat) {
+        let lo = values.min()!, hi = values.max()!
+        let path = CGMutablePath()
+        for (i, v) in values.enumerated() {
+            let fx = CGFloat(i) / CGFloat(values.count - 1)
+            let fy = hi > lo ? CGFloat((v - lo) / (hi - lo)) : 0.5
+            let p = CGPoint(x: x + fx * w, y: H - midY - h / 2 + fy * h)
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        ctx.saveGState()
+        ctx.setStrokeColor(inkA(0.4))
+        ctx.setLineWidth(thin)
+        ctx.setLineJoin(.round); ctx.setLineCap(.round)
+        ctx.addPath(path)
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 }
 
@@ -439,4 +594,28 @@ extension Canvas {
             }
         }
     }
+}
+
+// MARK: - Shared geometry
+
+/// The embedded Oslofjord GeoJSON as lines of (lon, lat), parsed once.
+let oslofjord: [[CGPoint]]? = {
+    guard let coords = dig(json(oslofjordGeoJSON.data(using: .utf8)), "geometry", "coordinates") as? [[[Double]]] else { return nil }
+    return coords.map { $0.compactMap { $0.count >= 2 ? CGPoint(x: $0[0], y: $0[1]) : nil } }
+}()
+
+/// Chaikin corner cutting: rounds a polyline while keeping its ends.
+func chaikin(_ pts: [CGPoint], passes: Int) -> [CGPoint] {
+    var p = pts
+    for _ in 0..<passes where p.count > 2 {
+        var out = [p[0]]
+        for i in 0..<(p.count - 1) {
+            let a = p[i], b = p[i + 1]
+            out.append(CGPoint(x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25))
+            out.append(CGPoint(x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75))
+        }
+        out.append(p[p.count - 1])
+        p = out
+    }
+    return p
 }
