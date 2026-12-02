@@ -75,7 +75,10 @@ func fetchWeather() -> Weather? {
         w.category = wttrCategory((dig(cur, "weatherCode") as? String).flatMap { Int($0) } ?? 113)
         w.desc = (dig(cur, "weatherDesc", 0, "value") as? String ?? "").trimmingCharacters(in: .whitespaces)
     }
-    w.area = dig(root, "nearest_area", 0, "areaName", 0, "value") as? String ?? ""
+    // The region ("Oslo") rather than wttr's nearest named place, which can be an obscure spot nearby
+    // ("Kongshamn", "Vika") even when the coordinates are right.
+    let region = (dig(root, "nearest_area", 0, "region", 0, "value") as? String ?? "").trimmingCharacters(in: .whitespaces)
+    w.area = region.isEmpty ? dig(root, "nearest_area", 0, "areaName", 0, "value") as? String ?? "" : region
     if let la = (dig(root, "nearest_area", 0, "latitude") as? String).flatMap({ Double($0) }),
        let lo = (dig(root, "nearest_area", 0, "longitude") as? String).flatMap({ Double($0) }) {
         w.lat = la; w.lon = lo
