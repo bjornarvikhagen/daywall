@@ -7,6 +7,7 @@
 #   DAYWALL_LOCATION="Oslo"                          weather location (default: locate by IP)
 #   DAYWALL_ICS="https://…/calendar.ics"             calendar feed for the week agenda
 #   DAYWALL_TICKERS="Bitcoin=BTC-USD,Nasdaq 100=^NDX" market quotes (Yahoo Finance symbols)
+#   DAYWALL_FUNDS="Label=fondpuls-slug,..."           Fondpuls estimates (empty disables funds)
 #   DAYWALL_HERO="digit"                             digit | daylight | moon | next | year
 #   DAYWALL_LANG="nb"                                Norwegian labels (default English)
 #   DAYWALL_DARK_MODE=1                              switch macOS to dark mode after sunset
@@ -36,6 +37,9 @@ ENV=""
 for v in DAYWALL_LOCATION DAYWALL_TICKERS DAYWALL_HERO DAYWALL_LANG DAYWALL_DARK_MODE DAYWALL_LIVE; do
   if [ -n "${!v:-}" ]; then ENV+="    <key>$v</key><string>$(xml "${!v}")</string>"$'\n'; fi
 done
+if [ "${DAYWALL_FUNDS+x}" = x ]; then
+  ENV+="    <key>DAYWALL_FUNDS</key><string>$(xml "$DAYWALL_FUNDS")</string>"$'\n'
+fi
 
 cat > "$PL" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -1,5 +1,5 @@
 // Network data: weather (wttr.in for location, MET Norway for conditions), market quotes
-// (Yahoo Finance) and the aurora forecast (NOAA). Everything is cached in the data folder.
+// (Yahoo Finance and Fondpuls) and the aurora forecast (NOAA). Everything is cached in the data folder.
 
 import Foundation
 
@@ -187,28 +187,33 @@ struct Quote: Codable {
     let label: String
     let symbol: String
     let price: Double
-    let prev: Double
+    let prev: Double?
     let currency: String
-    var change: Double { prev > 0 ? (price / prev - 1) * 100 : 0 }
+    var estimated: Bool? = nil
 
     var priceText: String {
         let f = NumberFormatter()
         f.numberStyle = .decimal
         f.locale = Locale(identifier: "en_US")
-        f.maximumFractionDigits = price >= 1000 ? 0 : 2
-        f.minimumFractionDigits = price >= 1000 ? 0 : 2
+        f.maximumFractionDigits = estimated != true && price >= 1000 ? 0 : 2
+        f.minimumFractionDigits = estimated != true && price >= 1000 ? 0 : 2
         let n = f.string(from: NSNumber(value: price)) ?? "\(price)"
+        if estimated == true { return "≈" + n + " kr" }
         return (currency == "USD" && !symbol.hasPrefix("^")) ? "$" + n : n
     }
 
-    var changeText: String { (change >= 0 ? "+" : "−") + String(format: "%.1f%%", abs(change)) }
+    var changeText: String {
+        guard let prev else { return "—" }
+        let change = prev > 0 ? (price / prev - 1) * 100 : 0
+        return (change >= 0 ? "+" : "−") + String(format: "%.1f%%", abs(change))
+    }
 }
 
 /// Each symbol falls back to its cached quote on its own if its download fails.
 func fetchQuotes() -> [Quote] {
     let file = appDir.appendingPathComponent("quotes.json")
     let old = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Quote].self, from: $0) } ?? []
-    if let mod = modified(file), Date().timeIntervalSince(mod) < 600, old.map(\.symbol) == tickers.map(\.symbol) {
+    if let mod = modified(file), Date().timeIntervalSince(mod) < 600, old.elementsEqual(tickers, by: { $0.symbol == $1.symbol && $0.label == $1.label }) {
         return old
     }
     let quotes = tickers.compactMap { t -> Quote? in
@@ -220,10 +225,72 @@ func fetchQuotes() -> [Quote] {
                          prev: dig(meta, "chartPreviousClose") as? Double ?? price, currency: dig(meta, "currency") as? String ?? "")
         }
         log("quote fetch failed for \(t.symbol), using cached")
-        return old.first { $0.symbol == t.symbol }
+        guard let saved = old.first(where: { $0.symbol == t.symbol }) else { return nil }
+        return Quote(label: t.label, symbol: t.symbol, price: saved.price, prev: saved.prev, currency: saved.currency)
     }
     if let d = try? JSONEncoder().encode(quotes) { try? d.write(to: file) }
     return quotes
+}
+
+// MARK: - Fondpuls fund estimates (cached 5 min per fund)
+
+private struct FundEstimate {
+    let price: Double
+    let previousClose: Double?
+    let updatedAt: Date?
+}
+
+private func fundEstimate(_ data: Data?) -> FundEstimate? {
+    let chart = json(data)
+    guard let points = dig(chart, "points") as? [[String: Any]],
+          let latest = points.last(where: { ($0["close"] as? Double ?? 0) > 0 }),
+          let price = latest["close"] as? Double else { return nil }
+
+    var previousClose = dig(chart, "previousClose") as? Double
+    if (previousClose ?? 0) <= 0 {
+        // Fondpuls reports estimatedChange as a fraction when no previous close is available.
+        previousClose = (latest["estimatedChange"] as? Double).flatMap { $0 > -1 ? price / (1 + $0) : nil }
+    }
+
+    let timestamp = (latest["date"] as? String ?? "")
+        .replacingOccurrences(of: " ", with: "T")
+        .replacingOccurrences(of: #"\+00$"#, with: "Z", options: .regularExpression)
+    let iso = ISO8601DateFormatter()
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let fractional = iso.date(from: timestamp)
+    iso.formatOptions = [.withInternetDateTime]
+    return FundEstimate(price: price, previousClose: previousClose, updatedAt: fractional ?? iso.date(from: timestamp))
+}
+
+func fetchFundQuotes() -> [Quote] {
+    let slugCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
+    return funds.compactMap { fund in
+        let slug = fund.symbol
+        guard slug.unicodeScalars.allSatisfy(slugCharacters.contains),
+              let url = URL(string: "https://fondpuls.no/api/funds/\(slug)/chart?range=1d") else {
+            log("invalid Fondpuls slug: \(slug)")
+            return nil
+        }
+        let data = cached("fondpuls-\(slug).json", maxAge: 300, valid: { fundEstimate($0) != nil }) {
+            let first = httpGet(url)
+            guard let estimate = fundEstimate(first) else { return nil }
+            if let updated = estimate.updatedAt, Date().timeIntervalSince(updated) < 300 { return first }
+
+            // A stale chart triggers a background refresh. Give Fondpuls time to finish before retrying.
+            Thread.sleep(forTimeInterval: 0.75)
+            let second = httpGet(url)
+            if let updated = fundEstimate(second)?.updatedAt, updated >= (estimate.updatedAt ?? .distantPast) {
+                return second
+            }
+            return first
+        }
+        guard let estimate = fundEstimate(data) else {
+            log("no Fondpuls estimate for \(slug)")
+            return nil
+        }
+        return Quote(label: fund.label, symbol: slug, price: estimate.price,
+                     prev: estimate.previousClose, currency: "NOK", estimated: true)
+    }
 }
 
 // MARK: - Aurora (NOAA SWPC planetary Kp forecast, cached 1 h)

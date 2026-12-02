@@ -7,6 +7,7 @@
 //        daywall --reapply   put the latest images back on the current Space
 // Env:   DAYWALL_LOCATION  wttr.in location; empty = locate by IP
 //        DAYWALL_TICKERS   "Label=YahooSymbol,..." (default Bitcoin + Nasdaq 100)
+//        DAYWALL_FUNDS     "Label=FondpulsSlug,..." (empty disables funds)
 //        DAYWALL_HERO      what fills the second column (default: digit)
 //        DAYWALL_ICS       calendar ICS URL (otherwise read from <data dir>/calendar-url)
 //        DAYWALL_LANG      nb = Norwegian labels (default English)
@@ -22,7 +23,7 @@ if flag("--watch") { runWatcher() }
 if flag("--reapply") { reapplyLast(); exit(0) }
 
 let weather = fetchWeather()
-let quotes = fetchQuotes()
+let quotes = fetchQuotes() + fetchFundQuotes()
 let agenda = loadAgenda()
 
 if flag("--dump-agenda") {
@@ -67,7 +68,7 @@ let signature = [
     formatter("yyyy-M-d").string(from: date),
     palette.name + palette.base,
     "\(weather?.tempC ?? 0)/\(weather?.feelsC ?? 0)/\(weather?.desc ?? "")",
-    quotes.map { $0.priceText + $0.changeText }.joined(separator: ","),
+    quotes.map { "\($0.label):\($0.priceText):\($0.changeText)" }.joined(separator: ","),
     (agenda?.meetings ?? []).map { "\($0.start.timeIntervalSince1970)\($0.title)\($0.end <= now)" }.joined(),
     targets.map { "\($0.w)x\($0.h)" }.joined(separator: ","),
     hero, auroraNote ?? "",

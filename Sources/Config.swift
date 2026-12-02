@@ -44,12 +44,25 @@ let location = arg("--location") ?? env["DAYWALL_LOCATION"] ?? ""
 /// What fills the second column: digit (default) | daylight | moon | next | year
 let hero = arg("--hero") ?? env["DAYWALL_HERO"] ?? "digit"
 
-/// DAYWALL_TICKERS="Bitcoin=BTC-USD,Nasdaq 100=^NDX" (label=Yahoo symbol, comma separated)
-let tickers: [(label: String, symbol: String)] = (env["DAYWALL_TICKERS"] ?? "Bitcoin=BTC-USD,Nasdaq 100=^NDX")
-    .split(separator: ",").compactMap {
-        let kv = $0.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-        return kv.count == 2 ? (kv[0], kv[1]) : nil
+/// Comma-separated display labels and provider identifiers.
+private func quoteList(_ setting: String) -> [(label: String, symbol: String)] {
+    setting.split(separator: ",").compactMap { entry in
+        let pair = entry.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard pair.count == 2, !pair[0].isEmpty, !pair[1].isEmpty else { return nil }
+        return (pair[0], pair[1])
     }
+}
+
+let tickers = quoteList(env["DAYWALL_TICKERS"] ?? "Bitcoin=BTC-USD,Nasdaq 100=^NDX")
+
+/// DAYWALL_FUNDS uses the slug from fondpuls.no/fund/<slug>.
+let funds = quoteList(env["DAYWALL_FUNDS"] ?? [
+    "KLP Aksjeteknologi Indeks=klp-aksjeteknologi-indeks",
+    "Nordnet Teknologi Indeks=nordnet-teknologi-indeks",
+    "DNB Teknologi A=dnb-teknologi",
+    "KLP AksjeGlobal Indeks=klp-aksjeglobal-indeks",
+].joined(separator: ","))
 
 /// The slow drift behind the text (off unless DAYWALL_LIVE=1).
 let liveMode = ["1", "true", "yes", "on"].contains((env["DAYWALL_LIVE"] ?? "").lowercased())

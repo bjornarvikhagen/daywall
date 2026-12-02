@@ -344,14 +344,27 @@ extension Canvas {
         guard !quotes.isEmpty else { return }
         let left = xs[2] + pad, right = xs[3] - pad
         let valueRight = left + (right - left) * 0.68
-        func rowTop(_ r: Int) -> CGFloat { bottom - capSmall - CGFloat(quotes.count - r) * rowStep }
+        let available = bottom - capSmall - (textTop + 3 * lead)
+        let visible = quotes.prefix(max(1, Int(available / (2 * lead))))
+        let step = min(rowStep, available / CGFloat(visible.count))
+        func rowTop(_ r: Int) -> CGFloat { bottom - capSmall - CGFloat(visible.count - r) * step }
         text(L("Markets"), x: left, capTop: rowTop(0))
         text(formatter("HH:mm").string(from: now), color: inkA(0.55), x: right, capTop: rowTop(0), align: .right)
-        for (i, q) in quotes.enumerated() {
-            let y = rowTop(i + 1)
-            text(q.label, x: left, capTop: y)
-            text(q.priceText, x: valueRight, capTop: y, align: .right)
-            text(q.changeText, color: inkA(0.75), x: right, capTop: y, align: .right)
+        for (i, q) in visible.enumerated() {
+            let lastLine = rowTop(i + 1)
+            let price = q.priceText, change = q.changeText
+            let priceWidth = width(line(price, fMed, inkC))
+            let changeWidth = width(line(change, fMed, inkC))
+            let priceEdge = min(valueRight, right - changeWidth - small / 2)
+            let labelWidth = width(line(q.label, fMed, inkC))
+            if labelWidth + small / 2 <= priceEdge - priceWidth - left {
+                text(q.label, x: left, capTop: lastLine)
+                text(price, x: priceEdge, capTop: lastLine, align: .right)
+            } else {
+                text(q.label, x: left, capTop: lastLine - lead, maxWidth: right - left)
+                text(price, x: left, capTop: lastLine)
+            }
+            text(change, color: inkA(0.75), x: right, capTop: lastLine, align: .right)
         }
     }
 }
