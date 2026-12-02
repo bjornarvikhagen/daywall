@@ -348,7 +348,8 @@ extension Canvas {
         let visible = quotes.prefix(max(1, Int(available / (2 * lead))))
         let step = min(rowStep, available / CGFloat(visible.count))
         func rowTop(_ r: Int) -> CGFloat { bottom - capSmall - CGFloat(visible.count - r) * step }
-        text(L("Markets"), x: left, capTop: rowTop(0))
+        let heading = ctFont("HelveticaNeue-Bold", small * 1.18)
+        text(L("Markets"), heading, x: left, capTop: rowTop(0))
         text(formatter("HH:mm").string(from: now), color: inkA(0.55), x: right, capTop: rowTop(0), align: .right)
         for (i, q) in visible.enumerated() {
             let lastLine = rowTop(i + 1)

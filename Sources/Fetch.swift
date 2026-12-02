@@ -198,7 +198,7 @@ struct Quote: Codable {
         f.maximumFractionDigits = estimated != true && price >= 1000 ? 0 : 2
         f.minimumFractionDigits = estimated != true && price >= 1000 ? 0 : 2
         let n = f.string(from: NSNumber(value: price)) ?? "\(price)"
-        if estimated == true { return "≈" + n + " kr" }
+        if estimated == true { return n + " kr" }
         return (currency == "USD" && !symbol.hasPrefix("^")) ? "$" + n : n
     }
 
